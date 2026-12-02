@@ -3988,12 +3988,23 @@ const F_RE_COMPR = new RegExp(String.raw`compressor(?:es)?\b(?:\W+\w+){0,5}?\W+`
   + String.raw`|\b(?:queimou|quebrou|travou|fundiu)\s+(?:o\s+|os\s+)?compressor`
   + String.raw`|(?:substitui\w*|troca|trocad\w*)\s+(?:d?[oa]s?\s+)?compressor`, 'i');
 const F_RE_NUM_COMPR = /compressor(?:es)?\s+(?:n[o°º.]*\s*)?(\d{1,2}(?:\s*(?:,|e)\s*\d{1,2})*)/gi;
+// compressor de equipamento pequeno (geladeira, freezer, plug-in, bebedouro) não entra na contagem.
+// Rack, central, condensadora ou compressor numerado é sempre do sistema e conta.
+const F_RE_COMPR_SISTEMA = /\b(?:rack|central|condensadora|compressor(?:es)?\s+(?:n[o°º.]*\s*)?\d)/i;
+const F_RE_COMPR_PEQ = /\b(?:geladeiras?|refrigerador(?:es)?|frigobar(?:es)?|freezers?|frizers?|plug[\s-]?ins?|bebedouros?|purificador(?:es)?)\b/i;
+const F_RE_COMPR_PEQ_FRASE = /\b(?:expositor(?:es)?|balc(?:ao|oes))\b/i;   // expositor/balcão pode ser de rack: só vale na mesma frase
+function fComprPequeno(frases, i) {
+  const f = fSemAc(frases[i]);
+  if (F_RE_COMPR_SISTEMA.test(f)) return false;
+  return F_RE_COMPR_PEQ.test(f) || F_RE_COMPR_PEQ_FRASE.test(f) || F_RE_COMPR_PEQ.test(fSemAc(frases[i - 1] || ''));
+}
 function fCompressores(rows) {
   const dias = {};
   for (const r of rows) {
     if (fNorm(fSemAc(r.tipo)).includes('LEVANTAMENTO')) continue;
-    for (const frase of r.texto.split(/[\n*;]|\.\s/)) {
-      if (!F_RE_COMPR.test(fSemAc(frase))) continue;
+    const frases = r.texto.split(/[\n*;]|\.\s/);
+    for (const [i, frase] of frases.entries()) {
+      if (!F_RE_COMPR.test(fSemAc(frase)) || fComprPequeno(frases, i)) continue;
       const nums = new Set();
       for (const m of frase.matchAll(F_RE_NUM_COMPR)) for (const n of m[1].match(/\d+/g) || []) nums.add(n);
       const dia = r.ck.slice(0, 10), d = dias[dia] ||= { qtd: 0, trecho: '', tecs: new Set() };
