@@ -3952,6 +3952,24 @@ const F_NUM = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, s
 const F_RE_BOTIJA = /\b(\d{1,2}|uma?|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\s+(?:botij(?:a|as|ao|oes)\b)/gi;
 const F_GAS_NOME = { '22': '22', '404': '404A', '134': '134A', '410': '410A', '422': '422D', '507': '507A' };
 const F_RE_GAS = /\bR-?\s?(22|404\s?A?|134\s?A?|410\s?A?|422\s?D?|507\s?A?)\b/gi;
+// botija levada e não usada: "não sendo necessária a reposição", "não foi utilizada", "devolvemos as botijas"...
+const F_RE_BOT_NAO_USO = new RegExp([
+  String.raw`\bnao\s+(?:foi|foram|sendo|seria|sera|era|houve|havendo|ha)\s+(?:mais\s+)?(?:necessari\w*|precis\w*)\s+(?:\w+\s+){0,2}?(?:reposicao|repor|recarga|carga|complement\w*|uso|usar|utiliz\w*|gas|fluido|botij\w*)`,
+  String.raw`\bnao\s+(?:foi|foram|sendo|houve)\s+(?:\w+\s+)?(?:utilizad\w*|usad\w*|consumid\w*|aplicad\w*|reposicao|recarga|carga)`,
+  String.raw`\bnao\s+(?:utilizamos|usamos|utilizou|usou|utilizaram|usaram|consumimos|aplicamos|repomos|fizemos\s+(?:a\s+)?(?:reposicao|recarga|carga))`,
+  String.raw`\bsem\s+(?:a\s+)?(?:necessidade|precisar)\s+de\s+(?:\w+\s+){0,2}?(?:reposicao|repor|recarga|carga|complement\w*|uso|usar|utiliz\w*|gas|fluido|botij\w*)`,
+  String.raw`\bdevolv\w*`
+].join('|'), 'i');
+function fBotijaQtds(texto) {   // números de botija citados, ignorando os que o relato diz que não foram usados
+  const frases = fSemAc(texto).split(/\n+|[.!?;]+(?=\s|$)/).map(s => s.trim()).filter(Boolean);
+  const qtds = [];
+  frases.forEach((f, i) => {
+    const achou = [...f.matchAll(F_RE_BOTIJA)];
+    if (!achou.length || F_RE_BOT_NAO_USO.test(f) || F_RE_BOT_NAO_USO.test(frases[i + 1] || '')) return;
+    for (const m of achou) qtds.push(/^\d+$/.test(m[1]) ? +m[1] : F_NUM[m[1].toLowerCase()]);
+  });
+  return qtds;
+}
 function fBotijas(rows) {
   const dias = {};
   for (const r of rows) {
@@ -3959,7 +3977,7 @@ function fBotijas(rows) {
     const d = dias[dia] ||= { qtd: 0, gases: new Set(), tecs: new Set(), tarefas: new Set() };
     for (const m of texto.matchAll(F_RE_GAS)) d.gases.add(F_GAS_NOME[m[1].replace(/\D/g, '')] || m[1]);
     if (fNorm(fSemAc(r.tipo)).includes('LEVANTAMENTO')) continue;   // levantamento de materiais é pedido, não uso
-    const qtds = [...texto.matchAll(F_RE_BOTIJA)].map(m => /^\d+$/.test(m[1]) ? +m[1] : F_NUM[m[1].toLowerCase()]);
+    const qtds = fBotijaQtds(r.texto);
     if (qtds.length && Math.max(...qtds) > 0) { d.qtd = Math.max(d.qtd, ...qtds); d.tecs.add(r.resp); d.tarefas.add(r.cod); }
   }
   return Object.keys(dias).sort().filter(k => dias[k].qtd).map(k => [k, dias[k].qtd, [...dias[k].gases].sort(), [...dias[k].tecs].sort(), [...dias[k].tarefas].sort()]);
