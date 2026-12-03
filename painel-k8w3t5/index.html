@@ -5540,6 +5540,15 @@ table.fc-tab tbody tr:nth-child(even) td { background:transparent; }
 .fc-tab tr.fc-loja .fc-par { box-shadow:none; } .fc-tab tr.fc-loja .fc-pdfb { box-shadow:none; }
 .fc-tab tr.fc-loja .fc-pb { color:var(--cinza); } .fc-tab tr.fc-loja:hover .fc-pb { color:var(--navy); }
 .fc-vazio { text-align:center; color:var(--cinza); padding:22px !important; }
+/* revisão: contraste do texto pequeno (4,5:1), resposta ao clique, foco do teclado, alinhamento */
+.fc-tab, .fc-filtros { --fc-sub:#5B6676; }
+.fc-med-t span, .fc-gnome small, .fc-chip span { color:var(--fc-sub); }
+.fc-tab tr.fc-loja .fc-pb { color:var(--fc-sub); }
+.fc-tab td.fc-nome { padding-left:42px; }
+.fc-pb, .fc-chip, .fc-tog { transition:background-color .15s, color .15s, border-color .15s, transform .1s; }
+.fc-pb:active, .fc-chip:active, .fc-tog:active:not(:disabled) { transform:translateY(1px); }
+.fc-pb:focus-visible, .fc-chip:focus-visible, .fc-tog:focus-visible { outline:2px solid var(--azul); outline-offset:2px; position:relative; z-index:1; }
+@media (prefers-reduced-motion: reduce) { .fc-pb, .fc-chip, .fc-tog, .fc-tog svg { transition:none; } }
 @media (max-width: 900px) { .fc-tab .fc-serv { display:none; } }
 .fc-cad td { padding:4px 5px; } .fc-cad input[type=text], .fc-cad select { padding:5px 7px; font-size:12.5px; width:100%; min-width:70px; }
 .fc-cad .c { text-align:center; }
