@@ -3831,7 +3831,7 @@ window.addEventListener('storage', e => { if (e.key === CHAVE_DADOS) { db = carr
 const FECH = { carregado: false, carregando: null, erro: '', cad: null, cadSujo: false, hist: {}, meses: [], mesDados: {}, sel: '', vista: 'relatorios', calc: null, calcChave: '', ocupado: '' };
 const FECH_COL = 'fechamento';
 const FECH_MAX_HIST = 12;
-const FECH_OPCOES_PADRAO = { botijas: ['Festval/Beal'], compressores: ['Festval/Beal'], soHoras: ['Festval/Beal'], acumContrato: ['Irani'], gasPadrao: { '491383': '22' } };
+const FECH_OPCOES_PADRAO = { botijas: ['Festval/Beal'], compressores: ['Festval/Beal'], soHoras: ['Festval/Beal'], gasPadrao: { '491383': '22' } };
 const FC = { BLUE: '#0056A4', GREEN: '#00A428', BG: '#F4F6F8', NAVY: '#003B73', RED: '#D32F2F', AMBER: '#F2A900', INK: '#1B2430', INK2: '#4A5563', MUTED: '#7A8594', GRID: '#E3E7EC' };
 const F_MESES = ['', 'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
@@ -4874,7 +4874,7 @@ function fCalcular(mesDados) {
   const grupos = [...new Set(resumos.map(([c]) => c))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map(cli => {
     const doCli = resumos.filter(([c]) => c === cli);
     const unificado = doCli.length >= 2 || opcoes.botijas.includes(cli) || opcoes.compressores.includes(cli);
-    const ct = (opcoes.acumContrato || []).includes(cli) ? fRelContrato(ctx, doCli, cli) : null;
+    const ct = fRelContrato(ctx, doCli, cli);   // acumulado do contrato: todos os clientes
     return {
       cliente: cli, lojas: relLojas.filter(r => r.cliente === cli), unificado: unificado ? { titulo: `Fechamento_${fArquivo(cli)}_Geral_${comp}`, parte: fRelGeral(ctx, doCli, cli) } : null,
       contrato: ct ? { titulo: `Fechamento_${fArquivo(cli)}_Acumulado_Contrato_ate_${comp}`, parte: ct } : null
@@ -5372,9 +5372,7 @@ function fHtmlCadastro() {
     <div class="form-grade">
       <div class="campo c6"><label for="fcOpB">Clientes com botijas de gás no relatório</label><input type="text" id="fcOpB" data-fc-op="botijas" value="${lista('botijas')}"><small>Nome do cliente igual ao cadastro; separe por vírgula.</small></div>
       <div class="campo c6"><label for="fcOpC">Clientes com quebra de compressores</label><input type="text" id="fcOpC" data-fc-op="compressores" value="${lista('compressores')}"></div>
-      <div class="campo c6"><label for="fcOpS">Clientes com preventiva × corretiva só por horas</label><input type="text" id="fcOpS" data-fc-op="soHoras" value="${lista('soHoras')}"><small>No relatório geral do grupo, sem o gráfico por quantidade.</small></div>
-      <div class="campo c6"><label for="fcOpA">Clientes com acumulado do contrato</label><input type="text" id="fcOpA" data-fc-op="acumContrato" value="${lista('acumContrato')}"><small>Relatório extra com as horas gerais do contrato: todas as lojas somadas, mês a mês, desde o início.</small></div>
-      <div class="campo c6"><label for="fcOpG">Gás padrão por loja (quando o técnico não informa)</label><input type="text" id="fcOpG" data-fc-op="gasPadrao" value="${esc(Object.entries(op.gasPadrao || {}).map(([k, v]) => k + '=R' + v).join(', '))}"><small>Código do Auvo = gás, ex.: 491383=R22</small></div>
+      <div class="campo c6"><label for="fcOpS">Clientes com preventiva × corretiva só por horas</label><input type="text" id="fcOpS" data-fc-op="soHoras" value="${lista('soHoras')}"><small>No relatório geral do grupo, sem o gráfico por quantidade.</small></div>      <div class="campo c6"><label for="fcOpG">Gás padrão por loja (quando o técnico não informa)</label><input type="text" id="fcOpG" data-fc-op="gasPadrao" value="${esc(Object.entries(op.gasPadrao || {}).map(([k, v]) => k + '=R' + v).join(', '))}"><small>Código do Auvo = gás, ex.: 491383=R22</small></div>
     </div></section>`;
 }
 function fHtmlHistorico() {
