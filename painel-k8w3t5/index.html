@@ -5309,13 +5309,26 @@ function fHtmlRelatorios() {
     av.semFranquia.length ? `<li><b>Lojas sem franquia preenchida</b> (fora dos relatórios): ${esc(av.semFranquia.map(fNomeLimpo).join(', '))}.</li>` : '',
     av.semHoras.length ? `<li><b>Lojas sem tarefas na exportação</b> (relatório sai com 0 h executadas): ${esc(av.semHoras.map(fNomeLimpo).join(', '))}.</li>` : ''
   ].join('');
-  const linhaLoja = l => { const r = l.resumo; return `<tr><td>${esc(l.loja)}</td><td class="num">${fHm(r.contratadas)}</td><td class="num">${fHm(r.executadas)}</td><td class="num">${fPctCor(r.executadas, r.contratadas)}</td><td class="num">${r.n}</td><td class="acoes"><div class="fc-acoes">${fBtnRel('loja:' + l.codigo)}</div></td></tr>`; };
-  const grupos = c.grupos.map(g => {
+  // filtro rápido por faixa de consumo das lojas
+  const faixaDe = r => fFaixa(r.contratadas ? r.executadas / r.contratadas : 0)[0];
+  const filtro = FECH.filtroRel || 'todas';
+  const passa = l => filtro === 'todas' || (filtro === 'acima' ? faixaDe(l.resumo) === 'vermelho' : faixaDe(l.resumo) === 'amarelo');
+  const nFaixa = f => R.filter(r => faixaDe(r) === f).length;
+  const fechados = FECH.fechados ||= new Set();
+  const linhaLoja = l => { const r = l.resumo; return `<tr class="fc-loja"><td class="fc-nome">${esc(l.loja)}</td><td class="num">${fHm(r.contratadas)}</td><td class="num">${fHm(r.executadas)}</td><td>${fMedidor(r.executadas, r.contratadas)}</td><td class="num fc-serv">${r.n}</td><td class="acoes"><div class="fc-acoes">${fBtnPar('loja:' + l.codigo, 'Ver')}</div></td></tr>`; };
+  const gruposVisiveis = c.grupos.map(g => [g, g.lojas.filter(passa)]).filter(([, ls]) => ls.length);
+  const grupos = gruposVisiveis.map(([g, ls]) => {
     const con = fSoma(g.lojas, l => l.resumo.contratadas), exe = fSoma(g.lojas, l => l.resumo.executadas);
-    return `<tbody class="fc-grupo"><tr class="fc-gcab"><td><b>${esc(g.cliente)}</b> <span class="cinza">· ${fPl(g.lojas.length, 'loja', 'lojas')}</span></td><td class="num">${fHm(con)}</td><td class="num">${fHm(exe)}</td><td class="num">${fPctCor(exe, con)}</td><td class="num">${fSoma(g.lojas, l => l.resumo.n)}</td>
-      <td class="acoes"><div class="fc-acoes">${g.unificado ? fBtnRel('grupo:' + g.cliente, ' geral') : ''}${g.contrato ? fBtnRel('contrato:' + g.cliente, ' acumulado do contrato') : ''}${g.lojas.length > 1 || g.unificado ? `<button class="btn btn-texto btn-sm" data-acao="fc-pdf" data-ref="${esc('grupo-todo:' + g.cliente)}" title="Relatório geral do grupo e de todas as lojas num PDF só">${ICO.pdf} PDF do grupo inteiro</button>` : ''}</div></td></tr>
-      ${g.lojas.map(linhaLoja).join('')}</tbody>`;
+    const aberto = filtro !== 'todas' || !fechados.has(g.cliente);
+    const acima = g.lojas.filter(l => faixaDe(l.resumo) === 'vermelho').length;
+    return `<tbody class="fc-grupo${aberto ? '' : ' fechado'}"><tr class="fc-gcab"><td><div class="fc-gnome"><button class="fc-tog" data-acao="fc-tog" data-cli="${esc(g.cliente)}" aria-expanded="${aberto}" aria-label="${aberto ? 'Recolher' : 'Expandir'} ${esc(g.cliente)}" ${filtro !== 'todas' ? 'disabled' : ''}>${ICO.dir}</button>
+        <span><b>${esc(g.cliente)}</b><small>${fPl(g.lojas.length, 'loja', 'lojas')}${acima ? ` · <em>${fPl(acima, 'acima', 'acima')} da franquia</em>` : ''}</small></span></div></td>
+      <td class="num">${fHm(con)}</td><td class="num">${fHm(exe)}</td><td>${fMedidor(exe, con)}</td><td class="num fc-serv">${fSoma(g.lojas, l => l.resumo.n)}</td>
+      <td class="acoes"><div class="fc-acoes">${g.unificado ? fBtnPar('grupo:' + g.cliente, 'Geral') : ''}${g.contrato ? fBtnPar('contrato:' + g.cliente, 'Acumulado') : ''}${g.lojas.length > 1 || g.unificado ? `<button class="fc-pb fc-so" data-acao="fc-pdf" data-ref="${esc('grupo-todo:' + g.cliente)}" title="Relatório geral, acumulado do contrato e todas as lojas de ${esc(g.cliente)} num PDF só">${ICO.pdf}<span>Grupo inteiro</span></button>` : ''}</div></td></tr>
+      ${ls.map(linhaLoja).join('')}</tbody>`;
   }).join('');
+  const chip = (id, rot, n) => `<button class="fc-chip" data-acao="fc-filtro" data-filtro="${id}" aria-pressed="${filtro === id}">${rot}${n !== undefined ? ` <span>${n}</span>` : ''}</button>`;
+  const todosFechados = c.grupos.every(g => fechados.has(g.cliente));
   return topo + `<section class="card"><div class="sec-titulo"><h2>${fNomeMes(c.comp)}</h2><span class="sub">${fPl(R.length, 'loja', 'lojas')} no fechamento</span></div>
     <div class="fc-kpis"><div><span>Franquia total</span><b>${fHm(T_CON)} h</b></div><div><span>Executado</span><b>${fHm(T_EXE)} h · ${fPct(T_CON ? T_EXE / T_CON : 0, 0)}</b></div>
       <div><span>Lojas acima da franquia</span><b style="color:${acima ? 'var(--vermelho)' : 'inherit'}">${acima}</b></div><div><span>Serviços no mês</span><b>${fSoma(R, r => r.n)}</b></div></div>
@@ -5326,9 +5339,22 @@ function fHtmlRelatorios() {
       <div><b>Tudo do mês num PDF só</b><span>Resumo geral, gerais dos grupos e todas as lojas</span><span class="fc-bts"><button class="btn btn-sec btn-sm" data-acao="fc-pdf" data-ref="tudo">${ICO.pdf} PDF</button></span></div>
     </div>
     ${fHtmlSalvarPasta(c)}</section>
-  <section class="card"><div class="sec-titulo"><h2>Relatórios por cliente e loja</h2></div>
-    <div class="tabela-wrap"><table class="tab fc-tab"><thead><tr><th>Cliente · loja</th><th class="num">Franquia</th><th class="num">Executadas</th><th class="num">Consumo</th><th class="num">Serviços</th><th></th></tr></thead>${grupos}</table></div></section>`;
+  <section class="card"><div class="sec-titulo"><h2>Relatórios por cliente e loja</h2><span class="sub">${fPl(c.grupos.length, 'cliente', 'clientes')} · ${fPl(R.length, 'loja', 'lojas')}</span></div>
+    <div class="fc-filtros">${chip('todas', 'Todas', R.length)}${chip('acima', 'Acima da franquia', nFaixa('vermelho'))}${chip('atencao', 'Atenção 80–100%', nFaixa('amarelo'))}
+      <div class="esp"></div>${filtro === 'todas' ? `<button class="btn btn-texto btn-sm" data-acao="fc-tog-todos">${todosFechados ? 'Expandir todos' : 'Recolher todos'}</button>` : ''}</div>
+    <div class="tabela-wrap"><table class="tab fc-tab"><colgroup><col><col style="width:96px"><col style="width:104px"><col style="width:220px"><col class="fc-serv" style="width:80px"><col style="width:370px"></colgroup>
+      <thead><tr><th>Cliente · loja</th><th class="num">Franquia</th><th class="num">Executadas</th><th>Consumo da franquia</th><th class="num fc-serv">Serviços</th><th class="acoes">Relatórios</th></tr></thead>
+      ${grupos || `<tbody><tr><td colspan="6" class="fc-vazio">Nenhuma loja nesta faixa em ${fNomeMes(c.comp)}.</td></tr></tbody>`}</table></div></section>`;
 }
+// barra de consumo da franquia: % + saldo/excedente em horas, marca de 80%
+function fMedidor(exe, con) {
+  const x = con ? exe / con : 0, f = fFaixa(x)[0], dif = exe - con;
+  return `<div class="fc-med fc-${f}"><div class="fc-med-b" role="img" aria-label="${fPct(x, 0)} da franquia"><i style="width:${Math.min(100, x * 100).toFixed(1)}%"></i><s></s></div>`
+    + `<div class="fc-med-t"><b>${fPct(x, 0)}</b><span>${dif > 0 ? `+${fHm(dif)} h acima` : `${fHm(-dif)} h de saldo`}</span></div></div>`;
+}
+// ver + PDF num controle só
+const fBtnPar = (ref, rotulo) => `<span class="fc-par"><button class="fc-pb" data-acao="fc-ver" data-ref="${esc(ref)}" title="Ver ${esc(rotulo.toLowerCase())}">${ICO.tela}<span>${esc(rotulo)}</span></button>`
+  + `<button class="fc-pb fc-pdfb" data-acao="fc-pdf" data-ref="${esc(ref)}" title="Baixar PDF" aria-label="Baixar PDF — ${esc(rotulo)}">${ICO.pdf}</button></span>`;
 function fHtmlSalvarPasta(c) {
   if (!fPodePasta()) return `<p class="fc-nota" style="margin-top:14px">Para gravar todos os PDFs do mês direto na pasta do OneDrive, abra a agenda no <b>Google Chrome</b> ou no <b>Microsoft Edge</b> do computador.</p>`;
   if (FECH.pasta === undefined && !FECH.lendoPasta) FECH.lendoPasta = fPastaGuardada().then(() => { FECH.lendoPasta = null; if (ui.aba === 'fechamento' && !$('.modal-fundo')) render(); });
@@ -5402,6 +5428,9 @@ Object.assign(acoes, {
   'fc-imp-hist': () => fArquivoInput('fcArqHist', '.csv,.txt'),
   'fc-exp-hist': () => fBaixarArquivo('historico.csv', fHistParaCsv(), 'text/csv;charset=utf-8'),
   'fc-ver': el => fVer(el.dataset.ref),
+  'fc-filtro': el => { FECH.filtroRel = el.dataset.filtro; render(); },
+  'fc-tog': el => { const f = FECH.fechados ||= new Set(), k = el.dataset.cli; f.has(k) ? f.delete(k) : f.add(k); render(); },
+  'fc-tog-todos': () => { const c = fCalcAtual(); if (!c) return; const f = FECH.fechados ||= new Set(); const todos = c.grupos.every(g => f.has(g.cliente)); c.grupos.forEach(g => todos ? f.delete(g.cliente) : f.add(g.cliente)); render(); },
   'fc-pdf': el => fPdf(el.dataset.ref),
   'fc-salvar-pasta': () => fSalvarNaPasta(),
   'fc-trocar-pasta': () => fSalvarNaPasta(true),
@@ -5464,10 +5493,54 @@ FECH.local = fLocal();
 .fc-gerais > div > span:not(.fc-bts) { font-size:12px; color:var(--cinza); margin-bottom:6px; }
 .fc-bts { display:inline-flex; gap:6px; flex-wrap:wrap; }
 .fc-bts .btn svg, .fc-tab .btn svg { width:14px; height:14px; }
-.fc-tab tbody.fc-grupo tr.fc-gcab td { background:var(--azul-claro) !important; border-top:2px solid #fff; }
-.fc-tab tbody.fc-grupo tr:not(.fc-gcab) td:first-child { padding-left:26px; }
-.fc-tab td.acoes { width:240px; } .fc-acoes .fc-bts { flex-wrap:nowrap; } .fc-acoes { display:flex; gap:6px; justify-content:flex-end; flex-wrap:wrap; }
-.fc-tab tr.fc-gcab td:first-child { white-space:nowrap; }
+.fc-acoes { display:flex; gap:6px; justify-content:flex-end; flex-wrap:wrap; }
+/* tabela "Relatórios por cliente e loja" */
+.fc-filtros { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+.fc-filtros .esp { flex:1; }
+.fc-chip { border:1px solid var(--borda); background:#fff; color:var(--texto); font:inherit; font-size:12.5px; padding:5px 12px; border-radius:999px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+.fc-chip span { font-size:11px; font-weight:bold; color:var(--cinza); background:var(--fundo); border-radius:999px; padding:0 7px; line-height:18px; }
+.fc-chip:hover { border-color:var(--azul); }
+.fc-chip[aria-pressed="true"] { background:var(--navy); border-color:var(--navy); color:#fff; } .fc-chip[aria-pressed="true"] span { background:rgba(255,255,255,.18); color:#fff; }
+table.fc-tab { table-layout:fixed; border-collapse:separate; border-spacing:0; }
+table.fc-tab th { position:sticky; top:0; z-index:1; font-size:12px; letter-spacing:.02em; }
+table.fc-tab .num { font-variant-numeric:tabular-nums; }
+table.fc-tab tbody tr:nth-child(even) td { background:transparent; }
+.fc-tab tbody.fc-grupo tr.fc-gcab td { background:#F2F6FA; border-top:10px solid #fff; border-bottom:1px solid #D5E0EB; padding-top:10px; padding-bottom:10px; }
+.fc-tab tbody.fc-grupo:first-of-type tr.fc-gcab td { border-top-width:0; }
+.fc-tab tbody.fc-grupo tr.fc-gcab td:first-child { box-shadow:inset 3px 0 0 var(--azul2); }
+.fc-tab tbody.fc-grupo.fechado tr.fc-loja { display:none; }
+.fc-gnome { display:flex; align-items:center; gap:8px; min-width:0; }
+.fc-gnome > span { display:flex; flex-direction:column; min-width:0; } .fc-gnome b { color:var(--navy); font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fc-gnome small { font-size:11.5px; color:var(--cinza); } .fc-gnome small em { font-style:normal; color:var(--vermelho); font-weight:bold; }
+.fc-tog { flex:none; width:24px; height:24px; border:0; border-radius:6px; background:transparent; color:var(--navy); cursor:pointer; display:grid; place-items:center; padding:0; }
+.fc-tog:hover:not(:disabled) { background:var(--azul-claro); } .fc-tog:disabled { opacity:.35; cursor:default; }
+.fc-tog svg { width:16px; height:16px; transition:transform .15s; } .fc-tog[aria-expanded="true"] svg { transform:rotate(90deg); }
+.fc-tab tr.fc-loja td { padding-top:7px; padding-bottom:7px; }
+.fc-tab tr.fc-loja:hover td { background:#F7FAFD; }
+.fc-tab tr.fc-loja .num { font-weight:normal; color:#3A4655; }
+.fc-tab td.fc-nome { padding-left:44px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fc-tab th.acoes { text-align:right; }
+.fc-tab .fc-acoes { flex-wrap:nowrap; }
+@media (max-width: 1250px) { .fc-tab .fc-acoes { flex-wrap:wrap; } }
+.fc-med { display:flex; align-items:center; gap:10px; }
+.fc-med-b { position:relative; flex:1; height:8px; border-radius:999px; background:#E8EDF2; overflow:hidden; min-width:60px; }
+.fc-med-b i { position:absolute; inset:0 auto 0 0; border-radius:999px; }
+.fc-med-b s { position:absolute; left:80%; top:0; bottom:0; width:2px; background:#fff; }
+.fc-med-t { width:92px; flex:none; display:flex; flex-direction:column; line-height:1.15; }
+.fc-med-t b { font-size:13px; font-variant-numeric:tabular-nums; } .fc-med-t span { font-size:11px; color:var(--cinza); white-space:nowrap; }
+.fc-verde .fc-med-b i { background:var(--verde); } .fc-verde .fc-med-t b { color:#00731C; }
+.fc-amarelo .fc-med-b i { background:var(--amarelo); } .fc-amarelo .fc-med-t b { color:#9A6B00; }
+.fc-vermelho .fc-med-b i { background:var(--vermelho); } .fc-vermelho .fc-med-t b, .fc-vermelho .fc-med-t span { color:var(--vermelho); }
+.fc-par { display:inline-flex; border-radius:8px; box-shadow:inset 0 0 0 1.5px var(--borda); background:#fff; }
+.fc-pb { border:0; background:transparent; font:inherit; font-size:12px; font-weight:bold; color:var(--navy); display:inline-flex; align-items:center; gap:5px; padding:5px 9px; cursor:pointer; border-radius:8px; white-space:nowrap; }
+.fc-pb svg { width:14px; height:14px; flex:none; }
+.fc-pb:hover { background:var(--azul-claro); }
+.fc-par .fc-pb:first-child { border-radius:8px 0 0 8px; } .fc-par .fc-pdfb { border-radius:0 8px 8px 0; box-shadow:inset 1.5px 0 0 var(--borda); padding:5px 8px; }
+.fc-pb.fc-so { color:var(--azul2); }
+.fc-tab tr.fc-loja .fc-par { box-shadow:none; } .fc-tab tr.fc-loja .fc-pdfb { box-shadow:none; }
+.fc-tab tr.fc-loja .fc-pb { color:var(--cinza); } .fc-tab tr.fc-loja:hover .fc-pb { color:var(--navy); }
+.fc-vazio { text-align:center; color:var(--cinza); padding:22px !important; }
+@media (max-width: 900px) { .fc-tab .fc-serv { display:none; } }
 .fc-cad td { padding:4px 5px; } .fc-cad input[type=text], .fc-cad select { padding:5px 7px; font-size:12.5px; width:100%; min-width:70px; }
 .fc-cad .c { text-align:center; }
 .fc-pasta { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:12px; padding:12px 14px; border-radius:10px; background:var(--azul-claro); }
