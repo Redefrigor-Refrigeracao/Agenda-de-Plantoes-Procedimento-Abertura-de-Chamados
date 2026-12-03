@@ -3831,7 +3831,7 @@ window.addEventListener('storage', e => { if (e.key === CHAVE_DADOS) { db = carr
 const FECH = { carregado: false, carregando: null, erro: '', cad: null, cadSujo: false, hist: {}, meses: [], mesDados: {}, sel: '', vista: 'relatorios', calc: null, calcChave: '', ocupado: '' };
 const FECH_COL = 'fechamento';
 const FECH_MAX_HIST = 12;
-const FECH_OPCOES_PADRAO = { botijas: ['Festval/Beal'], compressores: ['Festval/Beal'], soHoras: ['Festval/Beal'], gasPadrao: { '491383': '22' } };
+const FECH_OPCOES_PADRAO = { botijas: ['Festval/Beal'], compressores: ['Festval/Beal'], soHoras: ['Festval/Beal'], acumContrato: ['Irani'], gasPadrao: { '491383': '22' } };
 const FC = { BLUE: '#0056A4', GREEN: '#00A428', BG: '#F4F6F8', NAVY: '#003B73', RED: '#D32F2F', AMBER: '#F2A900', INK: '#1B2430', INK2: '#4A5563', MUTED: '#7A8594', GRID: '#E3E7EC' };
 const F_MESES = ['', 'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
@@ -4494,9 +4494,10 @@ function fRelLoja(ctx, cfg, tarefasLoja) {
   const CONTRATADAS = Math.round(franquiaH * 3600) + REMOTO_S;
   histDb.set(`${cfg.codigo}|${comp}`, { con: CONTRATADAS, prev: PREV_S, corr: CORR_S, fonte: 'auvo' });
   const inicio = cfg.inicio && cfg.inicio <= comp ? cfg.inicio : null;   // mês anterior ao contrato atual: sem filtro
-  let hist = [...histDb.entries()].map(([k, r]) => [k.split('|'), r]).filter(([[cod, c]]) => cod === cfg.codigo && c <= comp && !(inicio && c < inicio))
-    .sort((a, b) => a[0][1] < b[0][1] ? -1 : 1).map(([[, c], r]) => [fRotComp(c), r.con, r.prev, r.corr]);
-  if (!inicio) hist = hist.slice(-FECH_MAX_HIST);   // sem início: os mesmos meses do gráfico
+  let histCt = [...histDb.entries()].map(([k, r]) => [k.split('|'), r]).filter(([[cod, c]]) => cod === cfg.codigo && c <= comp && !(inicio && c < inicio))
+    .sort((a, b) => a[0][1] < b[0][1] ? -1 : 1).map(([[, c], r]) => [c, r.con, r.prev, r.corr]);
+  if (!inicio) histCt = histCt.slice(-FECH_MAX_HIST);   // sem início: os mesmos meses do gráfico
+  let hist = histCt.map(([c, ...v]) => [fRotComp(c), ...v]);
   const TOT_CON = fSoma(hist, h => h[1]), TOT_EXE = fSoma(hist, h => h[2] + h[3]), TOT_PREV = fSoma(hist, h => h[2]), TOT_CORR = TOT_EXE - TOT_PREV;
   const desde = fCurto(hist[0][0]), ate = fCurto(hist[hist.length - 1][0]), nContrato = hist.length;
   hist = hist.slice(-FECH_MAX_HIST);
@@ -4543,7 +4544,7 @@ function fRelLoja(ctx, cfg, tarefasLoja) {
   const extras = blocos.slice(1).map((b, i) => `<section class="page">${mini}<div class="body">${tabela(b, i === blocos.length - 2, true)}</div>${rodape(i + 3)}</section>`).join('');
   const resumo = {
     codigo: cfg.codigo, loja: nomeLoja, contratadas: CONTRATADAS, executadas: EXECUTADAS, prev: PREV_S, corr: CORR_S, qtd_prev: QTD_PREV, qtd_corr: QTD_CORR,
-    servicos, hist, remoto: REMOTO_S, n: servicos.length, fora: fora.length, tot_con: TOT_CON, tot_exe: TOT_EXE, tot_prev: TOT_PREV, tot_corr: TOT_CORR,
+    servicos, hist, hist_ct: histCt, remoto: REMOTO_S, n: servicos.length, fora: fora.length, tot_con: TOT_CON, tot_exe: TOT_EXE, tot_prev: TOT_PREV, tot_corr: TOT_CORR,
     desde, ate, n_meses: nContrato, botijas: BOTIJAS, botijas_lista: listaBotijas || [], compressores: COMPR, compressores_lista: (listaCompr || []).map(x => [...x, nomeLoja])
   };
   return { parte: { fcor: FCOR, html: pag1 + pag2 + extras }, resumo };
@@ -4700,6 +4701,81 @@ function fRelGeral(ctx, resumos, cliente = null) {
   return { fcor: fFaixa(T_EXE / T_CON)[1], html: cap + pag2 + extras };
 }
 
+/* ---------- acumulado do contrato de um grupo: horas gerais, todas as lojas somadas, desde o início ---------- */
+function fRelContrato(ctx, resumos, cliente) {
+  const { comp, emissao } = ctx;
+  const lojas = resumos.map(([, r]) => r).sort((a, b) => a.loja.toLowerCase().localeCompare(b.loja.toLowerCase(), 'pt-BR'));
+  const porMes = new Map();
+  for (const r of lojas) for (const [c, con, p, k] of r.hist_ct || []) {
+    const m = porMes.get(c) || { n: 0, con: 0, prev: 0, corr: 0 };
+    m.n++; m.con += con; m.prev += p; m.corr += k; porMes.set(c, m);
+  }
+  const meses = [...porMes.keys()].sort();
+  if (!meses.length) return null;
+  let acc = 0;
+  const tab = meses.map(c => { const m = porMes.get(c), exe = m.prev + m.corr; acc += m.con - exe; return { c, ...m, exe, acc }; });
+  const T = { con: fSoma(tab, x => x.con), prev: fSoma(tab, x => x.prev), corr: fSoma(tab, x => x.corr) };
+  T.exe = T.prev + T.corr;
+  const consumo = T.con ? T.exe / T.con : 0, [faixa, FCOR, FTXT] = fFaixa(consumo), exced = Math.max(0, T.exe - T.con);
+  const remotoMes = fSoma(lojas, r => r.remoto || 0);
+  const periodo = meses.length === 1 ? fNomeMes(meses[0]) : `${fNomeMes(meses[0])} a ${fNomeMes(meses[meses.length - 1])}`;
+  const chip = `${cliente.toUpperCase()} · CONTRATO ATÉ ${F_MESES[+comp.slice(5, 7)].toUpperCase()}/${comp.slice(0, 4)}`;
+  const saldoTd = v => v < 0 ? `<td class="r b" style="color:${FC.RED}">+${fHm(-v)}</td>` : `<td class="r b">${fHm(v)}</td>`;
+  const kpi3 = exced
+    ? `<div class="kpi alert"><div class="ic" style="background:${FC.RED}1F">${F_ICON_ALERT}</div><div><div class="l">Excedente acumulado</div><div class="v">+${fHm(exced)} <small>h acima do contratado</small></div></div></div>`
+    : `<div class="kpi"><div class="ic" style="background:${FC.GREEN}1A">${F_ICON_OK}</div><div><div class="l">Saldo acumulado</div><div class="v">${fHm(T.con - T.exe)} <small>h abaixo do contratado</small></div></div></div>`;
+  const cardGeral = `<div class="card">
+      <div class="ct"><span class="bar"></span>Horas gerais do contrato<span class="sp"></span><span class="status"><span class="d">${faixa !== 'verde' ? '!' : F_CHECK}</span>${FTXT}</span></div>
+      <div class="row hero">
+        <div>${fGauge(consumo, FCOR)}
+          <div class="faixas">
+            <span class="${faixa === 'verde' ? 'on' : ''}"><i style="background:${FC.GREEN}"></i>Até 80%</span>
+            <span class="${faixa === 'amarelo' ? 'on' : ''}"><i style="background:${FC.AMBER}"></i>80% a 100%</span>
+            <span class="${faixa === 'vermelho' ? 'on' : ''}"><i style="background:${FC.RED}"></i>Acima de 100%</span>
+          </div></div>
+        <div class="kpis">
+          <div class="kpi"><div class="ic" style="background:${FC.BLUE}1A">${fIcon(FC.BLUE, '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/>')}</div>
+            <div><div class="l">Horas contratadas no contrato</div><div class="v">${fHm(T.con)} <small>h</small></div><div class="l" style="margin-top:.4mm">${fPl(meses.length, 'mês', 'meses')} · ${fPl(lojas.length, 'loja', 'lojas')}</div></div></div>
+          <div class="kpi"><div class="ic" style="background:${FC.GREEN}1A">${fIcon(FC.GREEN, '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>')}</div>
+            <div><div class="l">Horas executadas no contrato</div><div class="v">${fHm(T.exe)} <small>h</small></div><div class="l" style="margin-top:.4mm">${fHm(T.prev)} h preventiva · ${fHm(T.corr)} h corretiva</div></div></div>
+          ${kpi3}
+        </div></div>
+      <div class="note">Soma de todas as lojas do contrato em todos os meses, de ${periodo}.${remotoMes ? ` Inclui ${fHm(remotoMes)} h/mês de suporte remoto, contadas como contratadas e executadas.` : ''}</div>
+    </div>`;
+  const histG = tab.slice(-FECH_MAX_HIST).map(x => [fRotComp(x.c), x.con, x.prev, x.corr]);
+  const cardHist = `<div class="card"><div class="ct"><span class="bar"></span>Evolução mensal do contrato<span class="sp"></span>${F_LEG}</div>${fHistoricoSvg(histG)}
+    <div class="stats"><div>Média mensal executada<b>${fHm(T.exe / meses.length)} h</b></div><div>Média mensal contratada<b>${fHm(T.con / meses.length)} h</b></div><div>Meses acima do contratado<b>${tab.filter(x => x.exe > x.con).length} de ${meses.length}</b></div></div></div>`;
+  const cg = ws => { const t = ws.reduce((a, b) => a + b, 0); return '<colgroup>' + ws.map(w => `<col style=width:${(w / t * 100).toFixed(2)}%>`).join('') + '</colgroup>'; };
+  const linhaMes = x => `<tr><td class='b'>${fNomeMes(x.c)}</td><td class='c'>${x.n}</td><td class='r'>${fHm(x.con)}</td><td class='r b'>${fHm(x.exe)}</td>${fBarraTd(x.exe, x.con)}`
+    + `<td class='r'>${fHm(x.prev)}</td><td class='r'>${fHm(x.corr)}</td>${fDifTd(x.exe, x.con)}${saldoTd(x.acc)}</tr>`;
+  const cardMeses = `<div class="card" style="padding-bottom:3mm;margin-bottom:0"><div class="ct"><span class="bar"></span>Mês a mês</div>`
+    + `<div class="tw"><table class="g">${cg([20, 8, 13, 13, 22, 11, 11, 13, 14])}<thead><tr><th>Mês</th><th class="c">Lojas</th><th class="r">Contratadas</th><th class="r">Executadas</th><th>Consumo</th><th class="r">Prev.</th><th class="r">Corr.</th><th class="r">Diferença no mês</th><th class="r">Acumulado</th></tr></thead>`
+    + `<tbody>${tab.map(linhaMes).join('')}</tbody><tfoot><tr><td colspan="2">Total do contrato</td><td class="r">${fHm(T.con)}</td><td class="r">${fHm(T.exe)}</td><td class="r">${fPct(consumo, 0)}</td>`
+    + `<td class="r">${fHm(T.prev)}</td><td class="r">${fHm(T.corr)}</td><td></td><td class="r">${T.exe > T.con ? '+' : ''}${fHm(Math.abs(T.con - T.exe))}</td></tr></tfoot></table></div>`
+    + '<div class="note">Horas em h:mm, somando todas as lojas do contrato. Diferença no mês = contratadas menos executadas (em vermelho com “+”, horas acima). Acumulado = soma das diferenças desde o início do contrato.</div></div>';
+  const linhaLoja = r => {
+    const con = fSoma(r.hist_ct, h => h[1]), p = fSoma(r.hist_ct, h => h[2]), k = fSoma(r.hist_ct, h => h[3]);
+    return `<tr><td class='b'>${esc(r.loja)}</td><td class='c'>${r.hist_ct.length}</td><td class='r'>${fHm(con)}</td><td class='r b'>${fHm(p + k)}</td><td class='r'>${T.exe ? fPct((p + k) / T.exe, 1) : '–'}</td><td class='r'>${fHm(p)}</td><td class='r'>${fHm(k)}</td></tr>`;
+  };
+  const cardLojas = `<div class="card" style="padding-bottom:3mm"><div class="ct"><span class="bar"></span>Horas por loja no contrato (informativo)</div>`
+    + `<div class="tw"><table class="g">${cg([34, 9, 15, 15, 15, 13, 13])}<thead><tr><th>Loja</th><th class="c">Meses</th><th class="r">Contratadas</th><th class="r">Executadas</th><th class="r">% do executado</th><th class="r">Prev.</th><th class="r">Corr.</th></tr></thead>`
+    + `<tbody>${lojas.map(linhaLoja).join('')}</tbody><tfoot><tr><td colspan="2">Total · ${fPl(lojas.length, 'loja', 'lojas')}</td><td class="r">${fHm(T.con)}</td><td class="r">${fHm(T.exe)}</td><td class="r">100%</td><td class="r">${fHm(T.prev)}</td><td class="r">${fHm(T.corr)}</td></tr></tfoot></table></div>`
+    + '<div class="note">Apenas para informação: o contrato é avaliado pelo total geral das horas, não loja por loja.</div></div>';
+  const cardPc = `<div class="card" style="margin-bottom:0"><div class="ct"><span class="bar"></span>Preventiva vs. corretiva no contrato<span class="sp"></span>${F_LEG}</div>`
+    + `<div class="dn" style="grid-template-columns:31mm 1fr;max-width:120mm">${fDonut(T.prev, T.corr, T.exe ? fPct(T.prev / T.exe, 0) : '–', 'preventiva')}`
+    + `<div><div class="lgrow"><span><i style="background:${FC.GREEN}"></i>Preventiva</span><b>${T.exe ? fPct(T.prev / T.exe) : '0,0%'}<em>${fHm(T.prev)} h</em></b></div>`
+    + `<div class="lgrow"><span><i style="background:${FC.BLUE}"></i>Corretiva</span><b>${T.exe ? fPct(T.corr / T.exe) : '0,0%'}<em>${fHm(T.corr)} h</em></b></div></div></div></div>`;
+  const rodape = n => `<div class="foot"><span><span class="dot"></span>Dados atualizados em ${emissao} · Fonte: Auvo e histórico de fechamentos</span><span>Página ${n} de 2</span></div>`;
+  const pag1 = `<section class="page"><div class="head"><div class="top"><img src="${LOGO}" alt="Redefrigor"><span class="chip">${esc(chip)}</span></div>
+    <h1>Acumulado do Contrato — ${esc(cliente)}</h1><div class="sub">Horas gerais do contrato de manutenção · todas as lojas somadas</div></div>
+    <div class="meta" style="grid-template-columns:1fr .6fr 1.6fr 1fr"><div>Cliente<b>${esc(cliente)}</b></div><div>Lojas<b>${lojas.length}</b></div>
+    <div>Período do contrato<b>${periodo}</b></div><div>Emitido em<b>${emissao}</b></div></div>
+    <div class="body">${cardGeral}${cardHist}</div>${rodape(1)}</section>`;
+  const pag2 = `<section class="page"><div class="head mini"><div class="top"><img src="${LOGO}" alt="Redefrigor"><span class="chip">${esc(chip)}</span></div></div>
+    <div class="body">${cardMeses}<div style="height:4.5mm"></div>${cardLojas}${cardPc}</div>${rodape(2)}</section>`;
+  return { fcor: FCOR, html: pag1 + pag2 };
+}
+
 /* ---------- fechamento acumulado (todos os meses do histórico) ---------- */
 const F_LINHAS_ACUM = 34;
 function fRelAcumulado(ctx, lojas) {
@@ -4798,7 +4874,11 @@ function fCalcular(mesDados) {
   const grupos = [...new Set(resumos.map(([c]) => c))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map(cli => {
     const doCli = resumos.filter(([c]) => c === cli);
     const unificado = doCli.length >= 2 || opcoes.botijas.includes(cli) || opcoes.compressores.includes(cli);
-    return { cliente: cli, lojas: relLojas.filter(r => r.cliente === cli), unificado: unificado ? { titulo: `Fechamento_${fArquivo(cli)}_Geral_${comp}`, parte: fRelGeral(ctx, doCli, cli) } : null };
+    const ct = (opcoes.acumContrato || []).includes(cli) ? fRelContrato(ctx, doCli, cli) : null;
+    return {
+      cliente: cli, lojas: relLojas.filter(r => r.cliente === cli), unificado: unificado ? { titulo: `Fechamento_${fArquivo(cli)}_Geral_${comp}`, parte: fRelGeral(ctx, doCli, cli) } : null,
+      contrato: ct ? { titulo: `Fechamento_${fArquivo(cli)}_Acumulado_Contrato_ate_${comp}`, parte: ct } : null
+    };
   });
   const acum = fRelAcumulado(ctx, lojas);
   const cadastrados = new Set(lojas.map(l => l.codigo));
@@ -4996,18 +5076,20 @@ function fBaixarArquivo(nome, texto, tipo) {
 }
 
 /* ---------- ver e baixar os relatórios ---------- */
-// ref: geral | acum | grupo:<cliente> | grupo-todo:<cliente> | loja:<código> | tudo
+// ref: geral | acum | grupo:<cliente> | contrato:<cliente> | grupo-todo:<cliente> | loja:<código> | tudo
 function fDocumento(ref) {
   const c = fCalcAtual(); if (!c) return null;
   const [tipo, arg] = [ref.split(':')[0], ref.slice(ref.indexOf(':') + 1)];
   const g = c.grupos.find(x => x.cliente === arg);
   const lojasDe = gr => gr.lojas.map(l => l.parte);
+  const geraisDe = gr => [...(gr.unificado ? [gr.unificado.parte] : []), ...(gr.contrato ? [gr.contrato.parte] : [])];
   if (tipo === 'geral' && c.geral) return { titulo: c.geral.titulo, partes: [c.geral.parte] };
   if (tipo === 'acum' && c.acumulado) return { titulo: c.acumulado.titulo, partes: [c.acumulado.parte] };
   if (tipo === 'grupo' && g?.unificado) return { titulo: g.unificado.titulo, partes: [g.unificado.parte] };
-  if (tipo === 'grupo-todo' && g) return { titulo: `Fechamento_${fArquivo(g.cliente)}_completo_${c.comp}`, partes: [...(g.unificado ? [g.unificado.parte] : []), ...lojasDe(g)] };
+  if (tipo === 'contrato' && g?.contrato) return { titulo: g.contrato.titulo, partes: [g.contrato.parte] };
+  if (tipo === 'grupo-todo' && g) return { titulo: `Fechamento_${fArquivo(g.cliente)}_completo_${c.comp}`, partes: [...geraisDe(g), ...lojasDe(g)] };
   if (tipo === 'loja') { const l = c.relLojas.find(x => x.codigo === arg); if (l) return { titulo: l.titulo, partes: [l.parte] }; }
-  if (tipo === 'tudo') return { titulo: `Fechamento_completo_${c.comp}`, partes: [...(c.geral ? [c.geral.parte] : []), ...c.grupos.flatMap(gr => [...(gr.unificado ? [gr.unificado.parte] : []), ...lojasDe(gr)])] };
+  if (tipo === 'tudo') return { titulo: `Fechamento_completo_${c.comp}`, partes: [...(c.geral ? [c.geral.parte] : []), ...c.grupos.flatMap(gr => [...geraisDe(gr), ...lojasDe(gr)])] };
   return null;
 }
 const fHtmlDoc = d => fDoc(d.titulo, d.partes).replace('<style>', '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"><style>');
@@ -5084,6 +5166,7 @@ function fArquivosDoMes(c) {
   for (const g of c.grupos) {
     const pasta = [c.comp, fArquivo(g.cliente)];
     if (g.unificado) lista.push([pasta, g.unificado.titulo + '.pdf', [g.unificado.parte]]);
+    if (g.contrato) lista.push([pasta, g.contrato.titulo + '.pdf', [g.contrato.parte]]);
     for (const l of g.lojas) lista.push([pasta, l.titulo + '.pdf', [l.parte]]);
   }
   if (c.acumulado) {
@@ -5230,7 +5313,7 @@ function fHtmlRelatorios() {
   const grupos = c.grupos.map(g => {
     const con = fSoma(g.lojas, l => l.resumo.contratadas), exe = fSoma(g.lojas, l => l.resumo.executadas);
     return `<tbody class="fc-grupo"><tr class="fc-gcab"><td><b>${esc(g.cliente)}</b> <span class="cinza">· ${fPl(g.lojas.length, 'loja', 'lojas')}</span></td><td class="num">${fHm(con)}</td><td class="num">${fHm(exe)}</td><td class="num">${fPctCor(exe, con)}</td><td class="num">${fSoma(g.lojas, l => l.resumo.n)}</td>
-      <td class="acoes"><div class="fc-acoes">${g.unificado ? fBtnRel('grupo:' + g.cliente, ' geral') : ''}${g.lojas.length > 1 || g.unificado ? `<button class="btn btn-texto btn-sm" data-acao="fc-pdf" data-ref="${esc('grupo-todo:' + g.cliente)}" title="Relatório geral do grupo e de todas as lojas num PDF só">${ICO.pdf} PDF do grupo inteiro</button>` : ''}</div></td></tr>
+      <td class="acoes"><div class="fc-acoes">${g.unificado ? fBtnRel('grupo:' + g.cliente, ' geral') : ''}${g.contrato ? fBtnRel('contrato:' + g.cliente, ' acumulado do contrato') : ''}${g.lojas.length > 1 || g.unificado ? `<button class="btn btn-texto btn-sm" data-acao="fc-pdf" data-ref="${esc('grupo-todo:' + g.cliente)}" title="Relatório geral do grupo e de todas as lojas num PDF só">${ICO.pdf} PDF do grupo inteiro</button>` : ''}</div></td></tr>
       ${g.lojas.map(linhaLoja).join('')}</tbody>`;
   }).join('');
   return topo + `<section class="card"><div class="sec-titulo"><h2>${fNomeMes(c.comp)}</h2><span class="sub">${fPl(R.length, 'loja', 'lojas')} no fechamento</span></div>
@@ -5290,6 +5373,7 @@ function fHtmlCadastro() {
       <div class="campo c6"><label for="fcOpB">Clientes com botijas de gás no relatório</label><input type="text" id="fcOpB" data-fc-op="botijas" value="${lista('botijas')}"><small>Nome do cliente igual ao cadastro; separe por vírgula.</small></div>
       <div class="campo c6"><label for="fcOpC">Clientes com quebra de compressores</label><input type="text" id="fcOpC" data-fc-op="compressores" value="${lista('compressores')}"></div>
       <div class="campo c6"><label for="fcOpS">Clientes com preventiva × corretiva só por horas</label><input type="text" id="fcOpS" data-fc-op="soHoras" value="${lista('soHoras')}"><small>No relatório geral do grupo, sem o gráfico por quantidade.</small></div>
+      <div class="campo c6"><label for="fcOpA">Clientes com acumulado do contrato</label><input type="text" id="fcOpA" data-fc-op="acumContrato" value="${lista('acumContrato')}"><small>Relatório extra com as horas gerais do contrato: todas as lojas somadas, mês a mês, desde o início.</small></div>
       <div class="campo c6"><label for="fcOpG">Gás padrão por loja (quando o técnico não informa)</label><input type="text" id="fcOpG" data-fc-op="gasPadrao" value="${esc(Object.entries(op.gasPadrao || {}).map(([k, v]) => k + '=R' + v).join(', '))}"><small>Código do Auvo = gás, ex.: 491383=R22</small></div>
     </div></section>`;
 }
