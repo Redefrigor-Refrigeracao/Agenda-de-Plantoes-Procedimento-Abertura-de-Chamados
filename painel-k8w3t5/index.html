@@ -5314,12 +5314,12 @@ function fHtmlRelatorios() {
   const filtro = FECH.filtroRel || 'todas';
   const passa = l => filtro === 'todas' || (filtro === 'acima' ? faixaDe(l.resumo) === 'vermelho' : faixaDe(l.resumo) === 'amarelo');
   const nFaixa = f => R.filter(r => faixaDe(r) === f).length;
-  const fechados = FECH.fechados ||= new Set();
+  const abertos = FECH.abertos ||= new Set();   // clientes começam recolhidos
   const linhaLoja = l => { const r = l.resumo; return `<tr class="fc-loja"><td class="fc-nome">${esc(l.loja)}</td><td class="num">${fHm(r.contratadas)}</td><td class="num">${fHm(r.executadas)}</td><td>${fMedidor(r.executadas, r.contratadas)}</td><td class="num fc-serv">${r.n}</td><td class="acoes"><div class="fc-acoes">${fBtnPar('loja:' + l.codigo, 'Ver')}</div></td></tr>`; };
   const gruposVisiveis = c.grupos.map(g => [g, g.lojas.filter(passa)]).filter(([, ls]) => ls.length);
   const grupos = gruposVisiveis.map(([g, ls]) => {
     const con = fSoma(g.lojas, l => l.resumo.contratadas), exe = fSoma(g.lojas, l => l.resumo.executadas);
-    const aberto = filtro !== 'todas' || !fechados.has(g.cliente);
+    const aberto = filtro !== 'todas' || abertos.has(g.cliente);
     const acima = g.lojas.filter(l => faixaDe(l.resumo) === 'vermelho').length;
     return `<tbody class="fc-grupo${aberto ? '' : ' fechado'}"><tr class="fc-gcab"><td><div class="fc-gnome"><button class="fc-tog" data-acao="fc-tog" data-cli="${esc(g.cliente)}" aria-expanded="${aberto}" aria-label="${aberto ? 'Recolher' : 'Expandir'} ${esc(g.cliente)}" ${filtro !== 'todas' ? 'disabled' : ''}>${ICO.dir}</button>
         <span><b>${esc(g.cliente)}</b><small>${fPl(g.lojas.length, 'loja', 'lojas')}${acima ? ` · <em>${fPl(acima, 'acima', 'acima')} da franquia</em>` : ''}</small></span></div></td>
@@ -5328,7 +5328,7 @@ function fHtmlRelatorios() {
       ${ls.map(linhaLoja).join('')}</tbody>`;
   }).join('');
   const chip = (id, rot, n) => `<button class="fc-chip" data-acao="fc-filtro" data-filtro="${id}" aria-pressed="${filtro === id}">${rot}${n !== undefined ? ` <span>${n}</span>` : ''}</button>`;
-  const todosFechados = c.grupos.every(g => fechados.has(g.cliente));
+  const todosFechados = !c.grupos.some(g => abertos.has(g.cliente));
   return topo + `<section class="card"><div class="sec-titulo"><h2>${fNomeMes(c.comp)}</h2><span class="sub">${fPl(R.length, 'loja', 'lojas')} no fechamento</span></div>
     <div class="fc-kpis"><div><span>Franquia total</span><b>${fHm(T_CON)} h</b></div><div><span>Executado</span><b>${fHm(T_EXE)} h · ${fPct(T_CON ? T_EXE / T_CON : 0, 0)}</b></div>
       <div><span>Lojas acima da franquia</span><b style="color:${acima ? 'var(--vermelho)' : 'inherit'}">${acima}</b></div><div><span>Serviços no mês</span><b>${fSoma(R, r => r.n)}</b></div></div>
@@ -5429,8 +5429,8 @@ Object.assign(acoes, {
   'fc-exp-hist': () => fBaixarArquivo('historico.csv', fHistParaCsv(), 'text/csv;charset=utf-8'),
   'fc-ver': el => fVer(el.dataset.ref),
   'fc-filtro': el => { FECH.filtroRel = el.dataset.filtro; render(); },
-  'fc-tog': el => { const f = FECH.fechados ||= new Set(), k = el.dataset.cli; f.has(k) ? f.delete(k) : f.add(k); render(); },
-  'fc-tog-todos': () => { const c = fCalcAtual(); if (!c) return; const f = FECH.fechados ||= new Set(); const todos = c.grupos.every(g => f.has(g.cliente)); c.grupos.forEach(g => todos ? f.delete(g.cliente) : f.add(g.cliente)); render(); },
+  'fc-tog': el => { const a = FECH.abertos ||= new Set(), k = el.dataset.cli; a.has(k) ? a.delete(k) : a.add(k); render(); },
+  'fc-tog-todos': () => { const c = fCalcAtual(); if (!c) return; const a = FECH.abertos ||= new Set(); const algum = c.grupos.some(g => a.has(g.cliente)); c.grupos.forEach(g => algum ? a.delete(g.cliente) : a.add(g.cliente)); render(); },
   'fc-pdf': el => fPdf(el.dataset.ref),
   'fc-salvar-pasta': () => fSalvarNaPasta(),
   'fc-trocar-pasta': () => fSalvarNaPasta(true),
