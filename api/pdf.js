@@ -1,5 +1,5 @@
 // Gera o PDF de um relatório do Fechamento mensal com o Chrome (vetorial, igual à impressão do navegador).
-// Recebe { html } e devolve application/pdf. Só para quem está logado na agenda (token do Supabase).
+// Recebe { html } e devolve application/pdf. Só para os editores da agenda (token do Supabase + agenda_e_editor()).
 // A página é desenhada sem JavaScript e sem acesso à internet, exceto as fontes do Google.
 import chromium from '@sparticuz/chromium';
 import puppeteer from 'puppeteer-core';
@@ -20,11 +20,17 @@ async function abrirNavegador() {
   return navegador;
 }
 
-async function usuarioValido(token) {
+// Só os editores da agenda (perfis_app: app 'agenda', papel 'editor') geram PDFs. Os técnicos também têm
+// login (Central do Técnico) e não devem usar esta função. A checagem é a mesma do banco: agenda_e_editor().
+async function editorDaAgenda(token) {
   if (!token) return false;
   try {
-    const r = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_CHAVE, Authorization: `Bearer ${token}` } });
-    return r.ok;
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/agenda_e_editor`, {
+      method: 'POST',
+      headers: { apikey: SB_CHAVE, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    return r.ok && (await r.json()) === true;
   } catch (e) { return false; }
 }
 
@@ -36,7 +42,8 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ erro: 'Use POST.' }); }
   const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (!await usuarioValido(token)) return res.status(401).json({ erro: 'Entre com seu login na agenda para gerar os PDFs.' });
+  if (!token) return res.status(401).json({ erro: 'Entre com seu login na agenda para gerar os PDFs.' });
+  if (!await editorDaAgenda(token)) return res.status(403).json({ erro: 'Só os editores da agenda geram os PDFs.' });
   const html = req.body && typeof req.body.html === 'string' ? req.body.html : '';
   if (!html || html.length > MAX_HTML) return res.status(400).json({ erro: 'Relatório vazio ou grande demais.' });
 
