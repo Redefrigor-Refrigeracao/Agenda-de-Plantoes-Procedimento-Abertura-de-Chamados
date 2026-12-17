@@ -796,7 +796,9 @@ function configPadrao() {
     // Períodos usados na planilha de agenda (4:30 h cada)
     periodos: { manhaIni: '07:30', manhaFim: '12:00', tardeIni: '13:30', tardeFim: '18:00',
       // Exceções do início da manhã por dia da semana: terça e quinta começam às 08:00
-      manhaIniDia: { 2: '08:00', 4: '08:00' } },
+      manhaIniDia: { 2: '08:00', 4: '08:00' },
+      // Exceções do fim da tarde por dia da semana (ex.: sexta até 17:30)
+      tardeFimDia: {} },
     // Placas da aba "Dados" da planilha de agenda
     veiculos: VEICULOS_PADRAO.slice(),
     // Publica as tarefas para os técnicos sozinho, ~1 minuto depois de cada alteração
@@ -921,7 +923,7 @@ function normalizarDb(o) {
     ausencias: Array.isArray(o.ausencias) ? o.ausencias.map(a => ({ ...a, tecnicoIds: Array.isArray(a.tecnicoIds) ? a.tecnicoIds : [] })) : [],
     // Carro do plantão por dia: fica só na agenda (não vai para o escala.json do site dos clientes)
     plantaoVeiculos: Array.isArray(o.plantaoVeiculos) ? o.plantaoVeiculos.filter(v => v && v.data && v.veiculo) : [],
-    config: Object.assign(base.config, o.config || {}, { periodos: Object.assign(base.config.periodos, (o.config || {}).periodos || {}, { manhaIniDia: { ...base.config.periodos.manhaIniDia, ...(((o.config || {}).periodos || {}).manhaIniDia || {}) } }) }),
+    config: Object.assign(base.config, o.config || {}, { periodos: Object.assign(base.config.periodos, (o.config || {}).periodos || {}, { manhaIniDia: { ...base.config.periodos.manhaIniDia, ...(((o.config || {}).periodos || {}).manhaIniDia || {}) }, tardeFimDia: { ...(((o.config || {}).periodos || {}).tardeFimDia || {}) } }) }),
     meta: Object.assign(base.meta, o.meta || {})
   };
 }
@@ -1042,8 +1044,8 @@ const rdvTarefa = t => Object.entries(t.rdv || {}).filter(([id]) => t.tecnicoIds
 
 // Horários de um dia específico (o início da manhã pode variar por dia da semana)
 function periodosDoDia(data) {
-  const p = db.config.periodos, dia = (p.manhaIniDia || {})[diaSemana(data)];
-  return { ...p, manhaIni: dia || p.manhaIni };
+  const p = db.config.periodos, dow = diaSemana(data), dia = (p.manhaIniDia || {})[dow], fim = (p.tardeFimDia || {})[dow];
+  return { ...p, manhaIni: dia || p.manhaIni, tardeFim: fim || p.tardeFim };
 }
 // Ao mudar uma tarefa de dia: se ela começava no início da manhã, passa a começar no
 // início da manhã do novo dia, mantendo o horário de término
@@ -1789,7 +1791,10 @@ function htmlConfig() {
         <div class="campo c12"><span class="rotulo">Início da manhã em cada dia</span>
           <div class="dias-inicio">${[1, 2, 3, 4, 5, 6].map(d => `<label>${DIAS_CURTOS[d]}<input type="time" data-inicio-dia="${d}" value="${(cfg.periodos.manhaIniDia || {})[d] || cfg.periodos.manhaIni}"></label>`).join('')}</div>
           <small>Ex.: terça e quinta começam às 08:00. Os botões “Manhã” e “Dia todo” seguem o horário de cada dia.</small></div>
-        <div class="campo c3"><label for="pTF">Tarde: fim</label><input type="time" id="pTF" data-periodo="tardeFim" value="${cfg.periodos.tardeFim}"></div>
+        <div class="campo c3"><label for="pTF">Tarde: fim (padrão)</label><input type="time" id="pTF" data-periodo="tardeFim" value="${cfg.periodos.tardeFim}"></div>
+        <div class="campo c12"><span class="rotulo">Fim da tarde em cada dia</span>
+          <div class="dias-inicio">${[1, 2, 3, 4, 5, 6].map(d => `<label>${DIAS_CURTOS[d]}<input type="time" data-fim-dia="${d}" value="${(cfg.periodos.tardeFimDia || {})[d] || cfg.periodos.tardeFim}"></label>`).join('')}</div>
+          <small>Ex.: sexta termina às 17:30. Os botões “Tarde” e “Dia todo” seguem o horário de cada dia.</small></div>
       </div>
     </section>
     <section class="card"><div class="sec-titulo"><h2>Veículos</h2><span class="sub">${(cfg.veiculos || []).length} placa(s)</span></div>
@@ -3747,6 +3752,11 @@ document.addEventListener('change', e => {
     const m = db.config.periodos.manhaIniDia ||= {};
     if (el.value === db.config.periodos.manhaIni) delete m[el.dataset.inicioDia]; else m[el.dataset.inicioDia] = el.value;
     salvar(); render(); toast('Início da manhã salvo');
+  }
+  else if (el.matches('[data-fim-dia]') && el.value) {
+    const m = db.config.periodos.tardeFimDia ||= {};
+    if (el.value === db.config.periodos.tardeFim) delete m[el.dataset.fimDia]; else m[el.dataset.fimDia] = el.value;
+    salvar(); render(); toast('Fim da tarde salvo');
   }
   else if (el.matches('[data-periodo]') && el.value) { db.config.periodos[el.dataset.periodo] = el.value; salvar(); render(); toast('Período salvo'); }
   else if (el.matches('[data-tipo-cor]')) { tipo(el.dataset.tipoCor).cor = el.value; salvar(); render(); }
